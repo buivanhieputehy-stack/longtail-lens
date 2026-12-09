@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LongTail Lens — Solana token risk &amp; momentum screener</title>
+<meta name="description" content="Screen long-tail Solana-ecosystem tokens with transparent risk and momentum scores from live CoinGecko data, verified on Solana, with a personal decision log.">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <div class="logo" aria-hidden="true">◎</div>
+    <div>
+      <h1>LongTail Lens</h1>
+      <p class="tagline">Solana token risk &amp; momentum screener with a decision log</p>
+    </div>
+  </div>
+  <div class="top-actions">
+    <span id="dataStatus" class="pill pill-live">Loading…</span>
+    <button id="refreshBtn" class="btn" type="button">↻ Refresh data</button>
+    <button id="settingsBtn" class="btn btn-ghost" type="button">Settings</button>
+  </div>
+</header>
+
+<section class="solana-strip" aria-label="Live Solana network stats">
+  <div class="sol-item"><span class="sol-label">Solana slot</span><strong id="solSlot">—</strong></div>
+  <div class="sol-item"><span class="sol-label">Epoch</span><strong id="solEpoch">—</strong></div>
+  <div class="sol-item"><span class="sol-label">Epoch progress</span><strong id="solEpochProgress">—</strong></div>
+  <div class="sol-item"><span class="sol-label">TPS (recent avg)</span><strong id="solTps">—</strong></div>
+  <div class="sol-item"><span class="sol-label">RPC endpoint</span><strong id="solRpc" class="mono small">—</strong></div>
+  <div class="sol-item sol-note">Read-only JSON-RPC · no wallet needed to view</div>
+</section>
+
+<div id="banner" class="banner hidden" role="alert"></div>
+
+<main class="layout">
+  <section class="panel screener">
+    <div class="controls">
+      <label class="ctl grow">Search
+        <input id="searchInput" type="search" placeholder="Token name or symbol…">
+      </label>
+      <label class="ctl">Universe
+        <select id="universeSelect">
+          <option value="longtail" selected>Long tail (mcap &lt; $500M)</option>
+          <option value="all">All Solana ecosystem</option>
+          <option value="micro">Micro (mcap &lt; $50M)</option>
+          <option value="watchlist">★ My watchlist</option>
+        </select>
+      </label>
+      <label class="ctl">Max risk <span id="riskMaxVal">100</span>
+        <input id="riskMax" type="range" min="0" max="100" value="100">
+      </label>
+      <label class="ctl">Min momentum <span id="momMinVal">0</span>
+        <input id="momMin" type="range" min="0" max="100" value="0">
+      </label>
+      <label class="ctl">Min liquidity <span id="liqMinVal">0</span>
+        <input id="liqMin" type="range" min="0" max="100" value="0">
+      </label>
+      <label class="ctl">Stablecoins
+        <span style="display:flex;gap:6px;align-items:center;padding-top:8px"><input id="hideStables" type="checkbox" checked> Hide stablecoins</span>
+      </label>
+    </div>
+
+    <p class="hint" id="tableHint">Click a column header to sort. Click a row for detail, on-chain check and decision logging. Scores are transparent — every formula is in <a href="#methodology">Methodology</a> below.</p>
+
+    <div class="table-wrap">
+      <table id="tokenTable">
+        <thead>
+          <tr>
+            <th data-sort="watch" title="Watchlist">★</th>
+            <th data-sort="rank">#</th>
+            <th data-sort="name">Token</th>
+            <th data-sort="price" class="num">Price</th>
+            <th data-sort="mcap" class="num">Market cap</th>
+            <th data-sort="p24" class="num">24h %</th>
+            <th data-sort="p7" class="num">7d %</th>
+            <th data-sort="volmcap" class="num" title="24h volume ÷ market cap">Vol/Mcap</th>
+            <th data-sort="liquidity" class="num">Liquidity</th>
+            <th data-sort="momentum" class="num">Momentum</th>
+            <th data-sort="risk" class="num">Risk</th>
+            <th data-sort="signal">Signal</th>
+          </tr>
+        </thead>
+        <tbody id="tokenRows"></tbody>
+      </table>
+      <p id="emptyState" class="empty hidden">No tokens match these filters. Loosen the sliders or switch the universe.</p>
+    </div>
+    <p class="attribution">Market data by <a href="https://www.coingecko.com" target="_blank" rel="noopener">CoinGecko</a> · Network data from public Solana RPC · <span id="updatedAt"></span></p>
+  </section>
+
+  <aside class="panel drawer" id="drawer" aria-label="Token detail">
+    <div class="drawer-head">
+      <h2 id="dName">Select a token</h2>
+      <button id="drawerClose" class="btn btn-ghost small" type="button">✕</button>
+    </div>
+    <div id="drawerBody">
+      <p class="muted">Pick any row to see its 7-day chart, every score component, a live on-chain supply check on Solana, and to record your decision.</p>
+    </div>
+  </aside>
+</main>
+
+<section class="panel logpanel" id="decisionLog">
+  <div class="log-head">
+    <h2>Decision log</h2>
+    <div class="log-actions">
+      <button id="exportJson" class="btn small" type="button">Export JSON</button>
+      <button id="exportMd" class="btn small" type="button">Export Markdown</button>
+      <button id="clearLog" class="btn btn-ghost small" type="button">Clear log</button>
+    </div>
+  </div>
+  <p class="muted">Your calls, with the price and scores at the moment you made them. Stored only in this browser (localStorage) — export to keep or share them. This is a research journal, not financial advice.</p>
+  <div id="logEntries"></div>
+</section>
+
+<section class="panel" id="methodology">
+  <h2>Methodology — every formula, and its limits</h2>
+  <div class="formula-grid">
+    <article>
+      <h3>Inputs (CoinGecko <code>/coins/markets</code>)</h3>
+      <p>Per token: price, market cap, 24h volume, 24h &amp; 7d % change, all-time-high change %, fully-diluted valuation, circulating/total supply, and the 7-day hourly sparkline (168 points). Universe = CoinGecko category <code>solana-ecosystem</code>, top 100 by market cap.</p>
+    </article>
+    <article>
+      <h3>Liquidity score (0–100, higher = healthier)</h3>
+      <p><code>volMcap = total_volume / market_cap</code></p>
+      <p><code>liquidity = clamp(50 + 35 × log₁₀(volMcap / 0.05), 0, 100)</code></p>
+      <p>Anchors: vol/mcap 0.005 → 15 · 0.05 → 50 · 0.5 → 85. A token you cannot exit without moving the price is risky no matter how good the chart looks.</p>
+    </article>
+    <article>
+      <h3>Momentum score (0–100, 50 = flat)</h3>
+      <p><code>m24 = 50 + 50 × tanh(p24 / 10)</code><br><code>m7 = 50 + 50 × tanh(p7 / 25)</code></p>
+      <p><code>momentum = 0.4 × m24 + 0.6 × m7</code></p>
+      <p><code>tanh</code> caps outliers: a +200% spike cannot score more than a strong +30% trend, so one wild candle cannot dominate the ranking.</p>
+    </article>
+    <article>
+      <h3>Risk score (0–100, higher = riskier)</h3>
+      <p><code>risk = 0.30·volatility + 0.25·(100 − liquidity) + 0.20·size + 0.15·drawdown + 0.10·dilution</code></p>
+      <ul>
+        <li><b>Volatility</b>: stdev of hourly log-returns in the 7d sparkline × √24 = daily-vol %; <code>clamp(dailyVol / 15 × 100)</code>.</li>
+        <li><b>Size</b>: <code>clamp((9 − log₁₀(mcap)) / 4 × 100)</code> — $1B → 0, $10M → 50, $100k → 100.</li>
+        <li><b>Drawdown</b>: <code>clamp(−ath_change_% )</code> — a token 90% below its ATH scores 90.</li>
+        <li><b>Dilution</b>: <code>clamp((FDV/mcap − 1) / 2 × 100)</code> — FDV 3× mcap scores 100 (future unlock pressure).</li>
+      </ul>
+    </article>
+    <article>
+      <h3>Signal label</h3>
+      <ul>
+        <li>Momentum ≥ 60 &amp; Risk &lt; 50 → <b>Momentum ↑</b> (momentum with lower risk)</li>
+        <li>Momentum ≥ 60 &amp; Risk ≥ 70 → <b>Hot but risky</b></li>
+        <li>Momentum &lt; 40 &amp; Risk ≥ 70 → <b>Weak &amp; risky</b></li>
+        <li>otherwise → <b>Neutral</b></li>
+      </ul>
+      <p>A starting point for research — the decision log is where <i>your</i> judgment gets recorded.</p>
+    </article>
+    <article>
+      <h3>On-chain check (Solana)</h3>
+      <p>The token's Solana mint comes from CoinGecko <code>/coins/{id}</code> → <code>platforms.solana</code>. LongTail Lens then calls Solana JSON-RPC <code>getAccountInfo</code> (jsonParsed, read-only; <code>getTokenSupply</code> as fallback) and compares the on-chain supply with CoinGecko's reported supply, and flags whether the mint/freeze authorities are still active. A supply mismatch — or a live mint authority that can inflate supply — is a red flag worth investigating before trusting any score.</p>
+    </article>
+    <article class="limits">
+      <h3>Limits — read this</h3>
+      <ul>
+        <li>Scores describe <b>market structure</b>, not project quality, team, or tokenomics beyond FDV dilution.</li>
+        <li>Volume can be wash-traded; liquidity score trusts reported volume.</li>
+        <li>7-day volatility is a short window; it misses unlock events and news shocks.</li>
+        <li>Keyless CoinGecko access is rate-limited; data may be up to ~5 minutes cached (shown in the status pill).</li>
+        <li>Nothing here is financial advice. Paper-trade your decision log first and grade your own calls.</li>
+      </ul>
+    </article>
+  </div>
+</section>
+
+<footer>
+  <p>LongTail Lens · Built for the CoinGecko “Long Tail” hackathon (Superteam Earn), Analytics track · Data by <a href="https://www.coingecko.com" target="_blank" rel="noopener">CoinGecko</a> · On-chain reads via public Solana RPC · Not financial advice.</p>
+</footer>
+
+<div id="settingsModal" class="modal hidden" role="dialog" aria-label="Settings">
+  <div class="modal-card">
+    <h2>Settings</h2>
+    <label class="ctl">CoinGecko API key (optional — app runs keyless at lower limits)
+      <input id="apiKeyInput" type="password" placeholder="Paste Analyst/Demo key… stored only in this browser">
+    </label>
+    <label class="ctl">Solana RPC URL
+      <input id="rpcInput" type="text" placeholder="https://api.mainnet-beta.solana.com">
+    </label>
+    <p class="muted small">Keys are kept in localStorage on this device only and are never committed to the repo. See <code>.env.example</code> in the repository.</p>
+    <div class="modal-actions">
+      <button id="settingsSave" class="btn" type="button">Save &amp; reload data</button>
+      <button id="settingsClose" class="btn btn-ghost" type="button">Close</button>
+    </div>
+  </div>
+</div>
+
+<script src="sample-data.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
